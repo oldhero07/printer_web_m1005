@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -45,6 +46,11 @@ logging.basicConfig(
 logger = logging.getLogger("printer_web")
 
 STATIC_DIR = BASE_DIR / "static"
+
+if sys.stdout is None:
+    sys.stdout = open(BASE_DIR / "printer_web.log", "a", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = sys.stdout
 
 
 def _get_local_ip() -> str:
@@ -183,4 +189,4 @@ async def api_print_text(
 
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host=HOST, port=PORT, reload=False)
+    uvicorn.run("app:app", host=HOST, port=PORT, reload=False, use_colors=False)

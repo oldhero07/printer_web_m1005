@@ -348,6 +348,14 @@
       <div id="banner" class="banner" role="alert"></div>
     </div>
 
+    <div id="queueBox" class="history hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">Windows Print Queue (<span id="queueCount">0</span>)</h2>
+        <button id="clearQueueBtn" type="button" style="padding:8px 12px; font-size:14px; font-weight:700; border-radius:10px; border:1px solid #fca5a5; background:#fee2e2; color:#991b1b; cursor:pointer;">Clear Queue</button>
+      </div>
+      <div id="queueList"></div>
+    </div>
+
     <div id="historyBox" class="history hidden">
       <h2>Recent Prints</h2>
       <div id="historyList"></div>
@@ -376,6 +384,10 @@
     const statusDot = document.getElementById("statusDot");
     const historyBox = document.getElementById("historyBox");
     const historyList = document.getElementById("historyList");
+    const queueBox = document.getElementById("queueBox");
+    const queueCount = document.getElementById("queueCount");
+    const queueList = document.getElementById("queueList");
+    const clearQueueBtn = document.getElementById("clearQueueBtn");
 
     function clearBanner() {
       banner.className = "banner";
@@ -447,6 +459,22 @@
           printerLabel.textContent = data.printer + " - " + (data.printer_status || "Offline");
         }
 
+        if (data.queue_jobs && data.queue_jobs.length > 0) {
+          queueBox.classList.remove("hidden");
+          queueCount.textContent = data.queue_jobs.length;
+          queueList.innerHTML = data.queue_jobs.map((q) => {
+            const color = q.is_error ? "#991b1b" : "#1d4ed8";
+            return `
+              <div class="job-item">
+                <span class="job-name">${escapeHtml(q.document)}</span>
+                <span class="job-meta" style="color:${color}; font-weight:700;">${escapeHtml(q.status)}</span>
+              </div>
+            `;
+          }).join("");
+        } else {
+          queueBox.classList.add("hidden");
+        }
+
         if (data.jobs && data.jobs.length > 0) {
           historyBox.classList.remove("hidden");
           historyList.innerHTML = data.jobs.slice(0, 6).map((job) => {
@@ -505,7 +533,7 @@
         if (!res.ok) {
           throw new Error(data.detail || "Could not print.");
         }
-        showBanner("success", "Sent to printer! Your pages are printing now.");
+        showBanner("success", (data.job && data.job.message) || "Sent to printer!");
         if (mode === "file") {
           fileInput.value = "";
           fileDropLabel.classList.remove("has-file");
@@ -520,6 +548,17 @@
       } finally {
         printBtn.disabled = false;
         printBtn.textContent = "PRINT NOW";
+      }
+    });
+
+    clearQueueBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/clear-queue", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not clear queue");
+        await loadStatus();
+      } catch (err) {
+        showBanner("error", err.message || "Could not clear queue.");
       }
     });
 

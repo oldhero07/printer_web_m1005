@@ -28,8 +28,10 @@ from config import (
 )
 from printer import (
     check_printer_status,
+    clear_system_queue,
     get_default_printer,
     get_job_history,
+    get_system_queue,
     list_printers,
     print_file,
     print_text,
@@ -129,15 +131,27 @@ async def index():
 @app.get("/api/status")
 async def status():
     info = await asyncio.to_thread(check_printer_status)
+    queue = await asyncio.to_thread(get_system_queue)
     return {
         "printer": info["printer"],
         "printer_ready": info["ready"],
         "printer_status": info["status_text"],
         "available_printers": list_printers(),
+        "queue_count": len(queue),
+        "queue_jobs": queue,
         "dry_run": DRY_RUN,
         "telegram_enabled": bool(TELEGRAM_BOT_TOKEN),
         "jobs": get_job_history(),
     }
+
+
+@app.post("/api/clear-queue")
+async def api_clear_queue():
+    try:
+        msg = await asyncio.to_thread(clear_system_queue)
+        return {"ok": True, "message": msg}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/api/print-file")

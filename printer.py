@@ -5,6 +5,7 @@ import os
 import platform
 import shutil
 import subprocess
+import time
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -219,6 +220,112 @@ def check_printer_status(printer_name: Optional[str] = None) -> Dict[str, object
         }
 
 
+def get_system_queue(printer_name: Optional[str] = None) -> List[Dict[str, object]]:
+    """Read active jobs from the OS print spooler."""
+    target = printer_name or PRINTER_NAME or get_default_printer()
+    if DRY_RUN or not target:
+        return []
+
+    if IS_WINDOWS:
+        try:
+            import win32print  # type: ignore
+
+            handle = win32print.OpenPrinter(target)
+            try:
+                jobs = win32print.EnumJobs(handle, 0, -1, 1)
+            finally:
+                win32print.ClosePrinter(handle)
+
+            result: List[Dict[str, object]] = []
+            for j in jobs:
+                status_int = int(j.get("Status", 0))
+                status_str = (j.get("pStatus") or "").strip()
+                is_error = False
+                if not status_str:
+                    flags = [
+                        (0x00000002, "Error", True),
+                        (0x00000020, "Offline", True),
+                        (0x00000040, "Out of Paper", True),
+                        (0x00000400, "User Intervention Needed", True),
+                        (0x00000200, "Blocked", True),
+                        (0x00000001, "Paused", True),
+                        (0x00000010, "Printing", False),
+                        (0x00000008, "Spooling", False),
+                    ]
+                    matched = []
+                    for bit, label, err in flags:
+                        if status_int & bit:
+                            matched.append(label)
+                            if err:
+                                is_error = True
+                    status_str = ", ".join(matched) if matched else "Waiting"
+
+                result.append(
+                    {
+                        "id": j.get("JobId"),
+                        "document": j.get("pDocument") or "Document",
+                        "status": status_str,
+                        "is_error": is_error,
+                        "pages": j.get("TotalPages", 0),
+                    }
+                )
+            return result
+        except Exception as exc:
+            logger.warning("Failed to read Windows print queue: %s", exc)
+            return []
+
+    # macOS / Linux (CUPS)
+    try:
+        res = subprocess.run(
+            ["lpstat", "-o", target],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return []
+        jobs_out: List[Dict[str, object]] = []
+        for line in res.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split()
+            jobs_out.append(
+                {
+                    "id": parts[0] if parts else "",
+                    "document": line,
+                    "status": "Queued",
+                    "is_error": False,
+                    "pages": 0,
+                }
+            )
+        return jobs_out
+    except Exception:
+        return []
+
+
+def clear_system_queue(printer_name: Optional[str] = None) -> str:
+    """Cancel all pending jobs in the OS print queue."""
+    target = printer_name or PRINTER_NAME or get_default_printer()
+    if not target:
+        return "No target printer."
+
+    if IS_WINDOWS:
+        import win32print  # type: ignore
+
+        handle = win32print.OpenPrinter(target)
+        try:
+            win32print.SetPrinter(handle, 0, None, win32print.PRINTER_CONTROL_PURGE)
+        finally:
+            win32print.ClosePrinter(handle)
+        return f"Cleared Windows print queue for {target}."
+
+    res = subprocess.run(["cancel", "-a", target], capture_output=True, text=True, timeout=5)
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr or res.stdout or "Could not clear queue").strip())
+    return f"Cleared print queue for {target}."
+
+
 def find_sumatra_pdf() -> Optional[str]:
     if SUMATRA_PDF_PATH and Path(SUMATRA_PDF_PATH).is_file():
         return SUMATRA_PDF_PATH
@@ -373,7 +480,19 @@ def print_file(
             err = (res.stderr or res.stdout or "Unknown printer error").strip()
             raise RuntimeError(err)
 
-        msg = f"Sent {copies} copy/copies to {target_printer or 'Default Printer'}"
+        time.sleep(1.0)
+        queue = get_system_queue(target_printer)
+        for q_job in queue:
+            if q_job.get("is_error"):
+                raise RuntimeError(f"Printer queue error: {q_job.get('status')}")
+
+        if queue:
+            msg = (
+                f"Queued in Windows ({len(queue)} job(s) waiting) - "
+                f"check printer if it doesn't start"
+            )
+        else:
+            msg = f"Sent {copies} copy/copies to {target_printer or 'Default Printer'}"
         return _record_job(label, copies, source, "printed", msg)
 
     except Exception as exc:

@@ -68,8 +68,16 @@
       width: 11px;
       height: 11px;
       border-radius: 50%;
-      background: #16a34a;
+      background: #9ca3af;
       display: inline-block;
+    }
+
+    .dot.ready {
+      background: #16a34a;
+    }
+
+    .dot.offline {
+      background: #dc2626;
     }
 
     .card {
@@ -303,7 +311,7 @@
     <div class="header">
       <h1>Home Printer</h1>
       <div class="status-pill">
-        <span class="dot"></span>
+        <span id="statusDot" class="dot"></span>
         <span id="printerLabel">Connecting...</span>
       </div>
     </div>
@@ -365,6 +373,7 @@
     const printBtn = document.getElementById("printBtn");
     const banner = document.getElementById("banner");
     const printerLabel = document.getElementById("printerLabel");
+    const statusDot = document.getElementById("statusDot");
     const historyBox = document.getElementById("historyBox");
     const historyList = document.getElementById("historyList");
 
@@ -428,23 +437,32 @@
       try {
         const res = await fetch("/api/status");
         const data = await res.json();
-        printerLabel.textContent = data.dry_run
-          ? data.printer + " (Test Mode)"
-          : data.printer;
+        if (data.printer_ready) {
+          statusDot.className = "dot ready";
+          printerLabel.textContent = data.dry_run
+            ? data.printer + " (Test Mode)"
+            : data.printer + " - Ready";
+        } else {
+          statusDot.className = "dot offline";
+          printerLabel.textContent = data.printer + " - " + (data.printer_status || "Offline");
+        }
 
         if (data.jobs && data.jobs.length > 0) {
           historyBox.classList.remove("hidden");
           historyList.innerHTML = data.jobs.slice(0, 6).map((job) => {
-            const icon = job.status === "printed" ? "OK" : "Failed";
+            const isOk = job.status === "printed";
+            const badgeColor = isOk ? "#15803d" : "#991b1b";
+            const icon = isOk ? "OK" : "Failed";
             return `
               <div class="job-item">
                 <span class="job-name">${escapeHtml(job.filename)} (${job.copies}x)</span>
-                <span class="job-meta">${icon} - ${escapeHtml(job.created_at)}</span>
+                <span class="job-meta" style="color:${badgeColor}; font-weight:700;">${icon} - ${escapeHtml(job.created_at)}</span>
               </div>
             `;
           }).join("");
         }
       } catch (err) {
+        statusDot.className = "dot offline";
         printerLabel.textContent = "Printer Server Offline";
       }
     }

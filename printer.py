@@ -109,6 +109,116 @@ def list_printers() -> List[str]:
     return []
 
 
+def check_printer_status(printer_name: Optional[str] = None) -> Dict[str, object]:
+    """Check whether the target printer exists and is online/ready."""
+    target = printer_name or PRINTER_NAME or get_default_printer()
+    if DRY_RUN:
+        return {
+            "printer": target or "Test Printer",
+            "ready": True,
+            "status_text": "Test Mode",
+        }
+
+    if not target:
+        return {
+            "printer": "No Printer",
+            "ready": False,
+            "status_text": "No default printer found",
+        }
+
+    available = list_printers()
+    if available and target not in available:
+        return {
+            "printer": target,
+            "ready": False,
+            "status_text": f"Printer '{target}' not found",
+        }
+
+    if IS_WINDOWS:
+        try:
+            import win32print  # type: ignore
+
+            handle = win32print.OpenPrinter(target)
+            try:
+                info = win32print.GetPrinter(handle, 2)
+            finally:
+                win32print.ClosePrinter(handle)
+
+            attrs = int(info.get("Attributes", 0))
+            status = int(info.get("Status", 0))
+
+            work_offline = getattr(win32print, "PRINTER_ATTRIBUTE_WORK_OFFLINE", 0x00000400)
+            if attrs & work_offline:
+                return {
+                    "printer": target,
+                    "ready": False,
+                    "status_text": "Printer is offline (check USB & power)",
+                }
+
+            error_flags = [
+                (getattr(win32print, "PRINTER_STATUS_OFFLINE", 0x80), "Printer is offline"),
+                (getattr(win32print, "PRINTER_STATUS_NOT_AVAILABLE", 0x1000), "Printer is not available"),
+                (getattr(win32print, "PRINTER_STATUS_PAUSED", 0x1), "Printer is paused"),
+                (getattr(win32print, "PRINTER_STATUS_ERROR", 0x2), "Printer error"),
+                (getattr(win32print, "PRINTER_STATUS_PAPER_JAM", 0x8), "Paper jam"),
+                (getattr(win32print, "PRINTER_STATUS_PAPER_OUT", 0x10), "Out of paper"),
+                (getattr(win32print, "PRINTER_STATUS_DOOR_OPEN", 0x400000), "Printer cover is open"),
+                (getattr(win32print, "PRINTER_STATUS_USER_INTERVENTION", 0x100000), "Printer needs attention"),
+            ]
+            for flag, msg in error_flags:
+                if status & flag:
+                    return {
+                        "printer": target,
+                        "ready": False,
+                        "status_text": msg,
+                    }
+
+            return {
+                "printer": target,
+                "ready": True,
+                "status_text": "Ready",
+            }
+        except Exception as exc:
+            return {
+                "printer": target,
+                "ready": False,
+                "status_text": f"Cannot access printer: {exc}",
+            }
+
+    # macOS / Linux (CUPS)
+    try:
+        res = subprocess.run(
+            ["lpstat", "-p", target],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout + " " + res.stderr).lower()
+        if res.returncode != 0:
+            return {
+                "printer": target,
+                "ready": False,
+                "status_text": "Printer not available",
+            }
+        if "disabled" in out or "not accepting" in out or "offline" in out:
+            return {
+                "printer": target,
+                "ready": False,
+                "status_text": "Printer is offline or paused",
+            }
+        return {
+            "printer": target,
+            "ready": True,
+            "status_text": "Ready",
+        }
+    except Exception:
+        return {
+            "printer": target,
+            "ready": True,
+            "status_text": "Ready",
+        }
+
+
 def find_sumatra_pdf() -> Optional[str]:
     if SUMATRA_PDF_PATH and Path(SUMATRA_PDF_PATH).is_file():
         return SUMATRA_PDF_PATH
@@ -232,6 +342,10 @@ def print_file(
             msg = f"[TEST MODE] Would print {copies}x to '{target_printer or 'Default Printer'}'"
             logger.info("%s (%s)", msg, label)
             return _record_job(label, copies, source, "printed", msg)
+
+        printer_info = check_printer_status(target_printer)
+        if not printer_info["ready"]:
+            raise RuntimeError(str(printer_info["status_text"]))
 
         if IS_WINDOWS:
             sumatra = find_sumatra_pdf()

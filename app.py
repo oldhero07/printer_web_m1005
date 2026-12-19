@@ -26,6 +26,7 @@ from config import (
     UPLOAD_DIR,
 )
 from printer import (
+    check_printer_status,
     get_default_printer,
     get_job_history,
     list_printers,
@@ -93,8 +94,11 @@ async def index():
 
 @app.get("/api/status")
 async def status():
+    info = await asyncio.to_thread(check_printer_status)
     return {
-        "printer": PRINTER_NAME or get_default_printer() or "Default Printer",
+        "printer": info["printer"],
+        "printer_ready": info["ready"],
+        "printer_status": info["status_text"],
         "available_printers": list_printers(),
         "dry_run": DRY_RUN,
         "telegram_enabled": bool(TELEGRAM_BOT_TOKEN),

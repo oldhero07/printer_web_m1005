@@ -6,3 +6,4 @@ python-telegram-bot>=21.0
 fpdf2>=2.7.9
 Pillow>=10.0.0
 pywin32>=306; sys_platform == "win32"
+pypdfium2>=4.30.0; sys_platform == "win32"

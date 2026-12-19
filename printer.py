@@ -450,6 +450,84 @@ def _normalize_pages(pages: str) -> str:
     return cleaned
 
 
+def _expand_page_indices(clean_pages: str, total_pages: int) -> List[int]:
+    if not clean_pages:
+        return list(range(total_pages))
+    indices: List[int] = []
+    for part in clean_pages.split(","):
+        if "-" in part:
+            start_s, end_s = part.split("-", 1)
+            start_i, end_i = int(start_s), int(end_s)
+            if start_i > end_i:
+                start_i, end_i = end_i, start_i
+            for p in range(max(1, start_i), min(total_pages, end_i) + 1):
+                if (p - 1) not in indices:
+                    indices.append(p - 1)
+        else:
+            p = int(part)
+            if 1 <= p <= total_pages and (p - 1) not in indices:
+                indices.append(p - 1)
+    if not indices:
+        raise ValueError(f"Page range '{clean_pages}' is outside total pages ({total_pages}).")
+    return indices
+
+
+def _print_pdf_win32_gdi(
+    pdf_path: Path,
+    printer_name: str,
+    job_name: str,
+    copies: int = 1,
+    orientation: str = "auto",
+    clean_pages: str = "",
+) -> None:
+    import pypdfium2 as pdfium  # type: ignore
+    import win32ui  # type: ignore
+    from PIL import ImageWin
+
+    pdf = pdfium.PdfDocument(str(pdf_path))
+    try:
+        total_pages = len(pdf)
+        page_indices = _expand_page_indices(clean_pages, total_pages)
+        rendered_pages: List[Image.Image] = []
+        for idx in page_indices:
+            page = pdf[idx]
+            bitmap = page.render(scale=200 / 72)
+            rendered_pages.append(bitmap.to_pil().convert("RGB"))
+    finally:
+        pdf.close()
+
+    hdc = win32ui.CreateDC()
+    hdc.CreatePrinterDC(printer_name)
+    try:
+        printable_w = hdc.GetDeviceCaps(8)   # HORZRES
+        printable_h = hdc.GetDeviceCaps(10)  # VERTRES
+
+        hdc.StartDoc(job_name)
+        try:
+            for _ in range(copies):
+                for page_img in rendered_pages:
+                    img = page_img
+                    if orientation == "landscape" and img.width < img.height:
+                        img = img.rotate(90, expand=True)
+                    elif orientation == "portrait" and img.width > img.height:
+                        img = img.rotate(90, expand=True)
+
+                    scale = min(printable_w / img.width, printable_h / img.height)
+                    draw_w = max(1, int(img.width * scale))
+                    draw_h = max(1, int(img.height * scale))
+                    x = (printable_w - draw_w) // 2
+                    y = (printable_h - draw_h) // 2
+
+                    hdc.StartPage()
+                    dib = ImageWin.Dib(img)
+                    dib.draw(hdc.GetHandleOutput(), (x, y, x + draw_w, y + draw_h))
+                    hdc.EndPage()
+        finally:
+            hdc.EndDoc()
+    finally:
+        hdc.DeleteDC()
+
+
 def print_file(
     file_path: Path,
     copies: int = 1,
@@ -480,24 +558,18 @@ def print_file(
             raise RuntimeError(str(printer_info["status_text"]))
 
         if IS_WINDOWS:
-            sumatra = find_sumatra_pdf()
-            if not sumatra:
-                raise RuntimeError(
-                    "SumatraPDF.exe not found. Download portable SumatraPDF.exe and place it "
-                    "in the printer_web folder (or install SumatraPDF)."
-                )
-
-            cmd = [sumatra]
-            if target_printer:
-                cmd.extend(["-print-to", target_printer])
-            else:
-                cmd.append("-print-to-default")
-            settings = [f"{copies}x"]
-            if orientation in {"portrait", "landscape"}:
-                settings.append(orientation)
-            if clean_pages:
-                settings.append(clean_pages)
-            cmd.extend(["-print-settings", ",".join(settings), "-silent", str(pdf_path)])
+            printer_to_use = target_printer or get_default_printer()
+            if not printer_to_use:
+                raise RuntimeError("No default printer found on Windows.")
+            logger.info("Printing via Windows GDI to '%s': %s", printer_to_use, pdf_path)
+            _print_pdf_win32_gdi(
+                pdf_path,
+                printer_name=printer_to_use,
+                job_name=label,
+                copies=copies,
+                orientation=orientation,
+                clean_pages=clean_pages,
+            )
         else:
             cmd = ["lp", "-n", str(copies)]
             if orientation in {"portrait", "landscape"}:
@@ -508,11 +580,11 @@ def print_file(
                 cmd.extend(["-d", target_printer])
             cmd.append(str(pdf_path))
 
-        logger.info("Running print command: %s", cmd)
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        if res.returncode != 0:
-            err = (res.stderr or res.stdout or "Unknown printer error").strip()
-            raise RuntimeError(err)
+            logger.info("Running print command: %s", cmd)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if res.returncode != 0:
+                err = (res.stderr or res.stdout or "Unknown printer error").strip()
+                raise RuntimeError(err)
 
         time.sleep(1.0)
         queue = get_system_queue(target_printer)

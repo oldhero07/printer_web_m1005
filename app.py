@@ -160,6 +160,12 @@ async def api_print_file(
     copies: int = Form(1),
     orientation: str = Form("auto"),
     pages: str = Form(""),
+    page_mode: str = Form("all"),
+    pages_per_sheet: int = Form(1),
+    paper_size: str = Form("a4"),
+    scale_mode: str = Form("fit"),
+    color_mode: str = Form("auto"),
+    collate: bool = Form(True),
 ):
     orig_name = file.filename or "upload.pdf"
     ext = Path(orig_name).suffix.lower()
@@ -190,6 +196,12 @@ async def api_print_file(
             display_name=orig_name,
             orientation=orientation,
             pages=pages,
+            page_mode=page_mode,
+            pages_per_sheet=pages_per_sheet,
+            paper_size=paper_size,
+            scale_mode=scale_mode,
+            color_mode=color_mode,
+            collate=collate,
         )
         return {"ok": True, "job": job.__dict__}
     except ValueError as exc:
@@ -204,6 +216,12 @@ async def api_print_text(
     copies: int = Form(1),
     orientation: str = Form("auto"),
     pages: str = Form(""),
+    page_mode: str = Form("all"),
+    pages_per_sheet: int = Form(1),
+    paper_size: str = Form("a4"),
+    scale_mode: str = Form("fit"),
+    color_mode: str = Form("auto"),
+    collate: bool = Form(True),
 ):
     try:
         job = await asyncio.to_thread(
@@ -213,6 +231,12 @@ async def api_print_text(
             source="web",
             orientation=orientation,
             pages=pages,
+            page_mode=page_mode,
+            pages_per_sheet=pages_per_sheet,
+            paper_size=paper_size,
+            scale_mode=scale_mode,
+            color_mode=color_mode,
+            collate=collate,
         )
         return {"ok": True, "job": job.__dict__}
     except ValueError as exc:

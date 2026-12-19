@@ -364,6 +364,40 @@
       border: 2px solid var(--border);
       border-radius: 12px;
       font-family: inherit;
+      margin-bottom: 14px;
+    }
+
+    .adv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .adv-select {
+      width: 100%;
+      padding: 11px 10px;
+      font-size: 16px;
+      font-weight: 600;
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      background: #ffffff;
+      color: var(--text);
+      font-family: inherit;
+    }
+
+    .collate-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .collate-row input {
+      width: 20px;
+      height: 20px;
     }
   </style>
 </head>
@@ -404,17 +438,67 @@
         </div>
       </div>
 
-      <button id="advToggle" class="adv-toggle" type="button">More Options (Orientation, Pages)</button>
+      <button id="advToggle" class="adv-toggle" type="button">More Options (Pages, Size, Scale, Layout)</button>
 
       <div id="advBox" class="adv-box hidden">
+        <span class="adv-label">Pages</span>
+        <div class="orient-row" style="grid-template-columns: 1fr 1fr 1fr 1fr;">
+          <button class="orient-btn pmode-btn active" type="button" data-pmode="all">All</button>
+          <button class="orient-btn pmode-btn" type="button" data-pmode="odd">Odd</button>
+          <button class="orient-btn pmode-btn" type="button" data-pmode="even">Even</button>
+          <button class="orient-btn pmode-btn" type="button" data-pmode="custom">Custom</button>
+        </div>
+        <input id="pagesInput" class="pages-input hidden" type="text" placeholder="e.g. 1-3 or 1,3,5" />
+
         <span class="adv-label">Orientation</span>
         <div class="orient-row">
-          <button class="orient-btn active" type="button" data-orient="auto">Auto</button>
-          <button class="orient-btn" type="button" data-orient="portrait">Portrait</button>
-          <button class="orient-btn" type="button" data-orient="landscape">Landscape</button>
+          <button class="orient-btn o-btn active" type="button" data-orient="auto">Auto</button>
+          <button class="orient-btn o-btn" type="button" data-orient="portrait">Portrait</button>
+          <button class="orient-btn o-btn" type="button" data-orient="landscape">Landscape</button>
         </div>
-        <label class="adv-label" for="pagesInput">Pages (leave blank for All)</label>
-        <input id="pagesInput" class="pages-input" type="text" placeholder="e.g. 1-3 or 1,3,5" />
+
+        <div class="adv-grid">
+          <div>
+            <label class="adv-label" for="paperSize">Paper Size</label>
+            <select id="paperSize" class="adv-select">
+              <option value="a4" selected>A4</option>
+              <option value="letter">Letter</option>
+              <option value="legal">Legal</option>
+              <option value="a5">A5</option>
+            </select>
+          </div>
+          <div>
+            <label class="adv-label" for="pagesPerSheet">Pages / Sheet</label>
+            <select id="pagesPerSheet" class="adv-select">
+              <option value="1" selected>1 (Normal)</option>
+              <option value="2">2 per sheet</option>
+              <option value="4">4 per sheet</option>
+              <option value="6">6 per sheet</option>
+              <option value="9">9 per sheet</option>
+            </select>
+          </div>
+          <div>
+            <label class="adv-label" for="scaleMode">Scale</label>
+            <select id="scaleMode" class="adv-select">
+              <option value="fit" selected>Fit to Page</option>
+              <option value="actual">Actual Size (100%)</option>
+              <option value="80">80%</option>
+              <option value="60">60%</option>
+            </select>
+          </div>
+          <div>
+            <label class="adv-label" for="colorMode">Color</label>
+            <select id="colorMode" class="adv-select">
+              <option value="auto" selected>Auto</option>
+              <option value="bw">Black & White</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="collate-row">
+          <input id="collateCheck" type="checkbox" checked />
+          <span>Collate copies (1,2,3 - 1,2,3)</span>
+        </label>
       </div>
 
       <button id="printBtn" class="print-btn" type="button">PRINT NOW</button>
@@ -440,6 +524,7 @@
     let mode = "file";
     let copies = 1;
     let orientation = "auto";
+    let pageMode = "all";
 
     const tabFile = document.getElementById("tabFile");
     const tabText = document.getElementById("tabText");
@@ -466,10 +551,29 @@
     const advToggle = document.getElementById("advToggle");
     const advBox = document.getElementById("advBox");
     const pagesInput = document.getElementById("pagesInput");
-    const orientBtns = document.querySelectorAll(".orient-btn");
+    const orientBtns = document.querySelectorAll(".o-btn");
+    const pageModeBtns = document.querySelectorAll(".pmode-btn");
+    const paperSize = document.getElementById("paperSize");
+    const pagesPerSheet = document.getElementById("pagesPerSheet");
+    const scaleMode = document.getElementById("scaleMode");
+    const colorMode = document.getElementById("colorMode");
+    const collateCheck = document.getElementById("collateCheck");
 
     advToggle.addEventListener("click", () => {
       advBox.classList.toggle("hidden");
+    });
+
+    pageModeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pageMode = btn.dataset.pmode;
+        pageModeBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        if (pageMode === "custom") {
+          pagesInput.classList.remove("hidden");
+        } else {
+          pagesInput.classList.add("hidden");
+        }
+      });
     });
 
     orientBtns.forEach((btn) => {
@@ -597,7 +701,13 @@
       const formData = new FormData();
       formData.append("copies", String(copies));
       formData.append("orientation", orientation);
-      formData.append("pages", pagesInput.value.trim());
+      formData.append("page_mode", pageMode);
+      formData.append("pages", pageMode === "custom" ? pagesInput.value.trim() : "");
+      formData.append("pages_per_sheet", pagesPerSheet.value);
+      formData.append("paper_size", paperSize.value);
+      formData.append("scale_mode", scaleMode.value);
+      formData.append("color_mode", colorMode.value);
+      formData.append("collate", collateCheck.checked ? "true" : "false");
 
       let endpoint = "/api/print-file";
       if (mode === "file") {

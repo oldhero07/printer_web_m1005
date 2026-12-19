@@ -425,6 +425,12 @@ def print_text(
     source: str = "web",
     orientation: str = "auto",
     pages: str = "",
+    page_mode: str = "all",
+    pages_per_sheet: int = 1,
+    paper_size: str = "a4",
+    scale_mode: str = "fit",
+    color_mode: str = "auto",
+    collate: bool = True,
 ) -> PrintJob:
     if not text.strip():
         raise ValueError("Please enter some text to print.")
@@ -438,6 +444,12 @@ def print_text(
         display_name="Text Note",
         orientation=orientation,
         pages=pages,
+        page_mode=page_mode,
+        pages_per_sheet=pages_per_sheet,
+        paper_size=paper_size,
+        scale_mode=scale_mode,
+        color_mode=color_mode,
+        collate=collate,
     )
 
 
@@ -450,26 +462,110 @@ def _normalize_pages(pages: str) -> str:
     return cleaned
 
 
-def _expand_page_indices(clean_pages: str, total_pages: int) -> List[int]:
-    if not clean_pages:
-        return list(range(total_pages))
-    indices: List[int] = []
-    for part in clean_pages.split(","):
-        if "-" in part:
-            start_s, end_s = part.split("-", 1)
-            start_i, end_i = int(start_s), int(end_s)
-            if start_i > end_i:
-                start_i, end_i = end_i, start_i
-            for p in range(max(1, start_i), min(total_pages, end_i) + 1):
-                if (p - 1) not in indices:
+def _expand_page_indices(
+    clean_pages: str, total_pages: int, page_mode: str = "all"
+) -> List[int]:
+    if page_mode == "odd":
+        indices = [i for i in range(total_pages) if (i + 1) % 2 == 1]
+    elif page_mode == "even":
+        indices = [i for i in range(total_pages) if (i + 1) % 2 == 0]
+    elif clean_pages:
+        indices = []
+        for part in clean_pages.split(","):
+            if "-" in part:
+                start_s, end_s = part.split("-", 1)
+                start_i, end_i = int(start_s), int(end_s)
+                if start_i > end_i:
+                    start_i, end_i = end_i, start_i
+                for p in range(max(1, start_i), min(total_pages, end_i) + 1):
+                    if (p - 1) not in indices:
+                        indices.append(p - 1)
+            else:
+                p = int(part)
+                if 1 <= p <= total_pages and (p - 1) not in indices:
                     indices.append(p - 1)
-        else:
-            p = int(part)
-            if 1 <= p <= total_pages and (p - 1) not in indices:
-                indices.append(p - 1)
+    else:
+        indices = list(range(total_pages))
+
     if not indices:
-        raise ValueError(f"Page range '{clean_pages}' is outside total pages ({total_pages}).")
+        raise ValueError(
+            f"No matching pages found (mode='{page_mode}', total pages={total_pages})."
+        )
     return indices
+
+
+def _compose_nup_pages(
+    pages: List[Image.Image],
+    pages_per_sheet: int,
+    sheet_w: int,
+    sheet_h: int,
+) -> List[Image.Image]:
+    if pages_per_sheet <= 1:
+        return pages
+
+    grid_map = {
+        2: (1, 2) if sheet_h >= sheet_w else (2, 1),
+        4: (2, 2),
+        6: (2, 3) if sheet_h >= sheet_w else (3, 2),
+        9: (3, 3),
+    }
+    cols, rows = grid_map.get(pages_per_sheet, (2, 2))
+    per_sheet = cols * rows
+    cell_w = max(1, sheet_w // cols)
+    cell_h = max(1, sheet_h // rows)
+    pad = max(8, min(cell_w, cell_h) // 30)
+
+    sheets: List[Image.Image] = []
+    for start in range(0, len(pages), per_sheet):
+        chunk = pages[start : start + per_sheet]
+        canvas = Image.new("RGB", (sheet_w, sheet_h), (255, 255, 255))
+        for idx, page_img in enumerate(chunk):
+            r = idx // cols
+            c = idx % cols
+            avail_w = max(1, cell_w - 2 * pad)
+            avail_h = max(1, cell_h - 2 * pad)
+            scale = min(avail_w / page_img.width, avail_h / page_img.height)
+            new_w = max(1, int(page_img.width * scale))
+            new_h = max(1, int(page_img.height * scale))
+            resized = page_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+            x = c * cell_w + (cell_w - new_w) // 2
+            y = r * cell_h + (cell_h - new_h) // 2
+            canvas.paste(resized, (x, y))
+        sheets.append(canvas)
+    return sheets
+
+
+def _create_win32_printer_dc(printer_name: str, paper_size: str):
+    import win32gui  # type: ignore
+    import win32print  # type: ignore
+    import win32ui  # type: ignore
+
+    paper_codes = {
+        "a4": 9,       # DMPAPER_A4
+        "letter": 1,   # DMPAPER_LETTER
+        "legal": 5,    # DMPAPER_LEGAL
+        "a5": 11,      # DMPAPER_A5
+    }
+    code = paper_codes.get(paper_size.lower())
+    if code:
+        try:
+            handle = win32print.OpenPrinter(printer_name)
+            try:
+                info = win32print.GetPrinter(handle, 2)
+                devmode = info.get("pDevMode")
+                if devmode is not None:
+                    devmode.PaperSize = code
+                    devmode.Fields |= 0x00000002  # DM_PAPERSIZE
+                    raw_hdc = win32gui.CreateDC("WINSPOOL", printer_name, devmode)
+                    return win32ui.CreateDCFromHandle(raw_hdc)
+            finally:
+                win32print.ClosePrinter(handle)
+        except Exception as exc:
+            logger.warning("Could not apply paper size '%s' via DEVMODE: %s", paper_size, exc)
+
+    hdc = win32ui.CreateDC()
+    hdc.CreatePrinterDC(printer_name)
+    return hdc
 
 
 def _print_pdf_win32_gdi(
@@ -479,49 +575,73 @@ def _print_pdf_win32_gdi(
     copies: int = 1,
     orientation: str = "auto",
     clean_pages: str = "",
+    page_mode: str = "all",
+    pages_per_sheet: int = 1,
+    paper_size: str = "a4",
+    scale_mode: str = "fit",
+    color_mode: str = "auto",
+    collate: bool = True,
 ) -> None:
     import pypdfium2 as pdfium  # type: ignore
-    import win32ui  # type: ignore
     from PIL import ImageWin
 
+    render_dpi = 200
     pdf = pdfium.PdfDocument(str(pdf_path))
     try:
         total_pages = len(pdf)
-        page_indices = _expand_page_indices(clean_pages, total_pages)
+        page_indices = _expand_page_indices(clean_pages, total_pages, page_mode=page_mode)
         rendered_pages: List[Image.Image] = []
         for idx in page_indices:
             page = pdf[idx]
-            bitmap = page.render(scale=200 / 72)
-            rendered_pages.append(bitmap.to_pil().convert("RGB"))
+            bitmap = page.render(scale=render_dpi / 72)
+            pil_img = bitmap.to_pil().convert("RGB")
+            if color_mode == "bw":
+                pil_img = pil_img.convert("L").convert("RGB")
+            if orientation == "landscape" and pil_img.width < pil_img.height:
+                pil_img = pil_img.rotate(90, expand=True)
+            elif orientation == "portrait" and pil_img.width > pil_img.height:
+                pil_img = pil_img.rotate(90, expand=True)
+            rendered_pages.append(pil_img)
     finally:
         pdf.close()
 
-    hdc = win32ui.CreateDC()
-    hdc.CreatePrinterDC(printer_name)
+    hdc = _create_win32_printer_dc(printer_name, paper_size)
     try:
         printable_w = hdc.GetDeviceCaps(8)   # HORZRES
         printable_h = hdc.GetDeviceCaps(10)  # VERTRES
+        dpi_x = hdc.GetDeviceCaps(88) or 600 # LOGPIXELSX
+        dpi_y = hdc.GetDeviceCaps(90) or 600 # LOGPIXELSY
+
+        sheets = _compose_nup_pages(rendered_pages, pages_per_sheet, printable_w, printable_h)
+
+        if collate:
+            print_sequence = [s for _ in range(copies) for s in sheets]
+        else:
+            print_sequence = [s for s in sheets for _ in range(copies)]
 
         hdc.StartDoc(job_name)
         try:
-            for _ in range(copies):
-                for page_img in rendered_pages:
-                    img = page_img
-                    if orientation == "landscape" and img.width < img.height:
-                        img = img.rotate(90, expand=True)
-                    elif orientation == "portrait" and img.width > img.height:
-                        img = img.rotate(90, expand=True)
-
-                    scale = min(printable_w / img.width, printable_h / img.height)
-                    draw_w = max(1, int(img.width * scale))
-                    draw_h = max(1, int(img.height * scale))
+            for sheet_img in print_sequence:
+                if pages_per_sheet > 1:
+                    draw_w, draw_h = printable_w, printable_h
+                    x, y = 0, 0
+                elif scale_mode == "actual":
+                    draw_w = max(1, int(sheet_img.width * (dpi_x / render_dpi)))
+                    draw_h = max(1, int(sheet_img.height * (dpi_y / render_dpi)))
+                    x = max(0, (printable_w - draw_w) // 2)
+                    y = max(0, (printable_h - draw_h) // 2)
+                else:
+                    factor = {"80": 0.8, "60": 0.6}.get(scale_mode, 1.0)
+                    fit_scale = min(printable_w / sheet_img.width, printable_h / sheet_img.height) * factor
+                    draw_w = max(1, int(sheet_img.width * fit_scale))
+                    draw_h = max(1, int(sheet_img.height * fit_scale))
                     x = (printable_w - draw_w) // 2
                     y = (printable_h - draw_h) // 2
 
-                    hdc.StartPage()
-                    dib = ImageWin.Dib(img)
-                    dib.draw(hdc.GetHandleOutput(), (x, y, x + draw_w, y + draw_h))
-                    hdc.EndPage()
+                hdc.StartPage()
+                dib = ImageWin.Dib(sheet_img)
+                dib.draw(hdc.GetHandleOutput(), (x, y, x + draw_w, y + draw_h))
+                hdc.EndPage()
         finally:
             hdc.EndDoc()
     finally:
@@ -535,12 +655,40 @@ def print_file(
     display_name: Optional[str] = None,
     orientation: str = "auto",
     pages: str = "",
+    page_mode: str = "all",
+    pages_per_sheet: int = 1,
+    paper_size: str = "a4",
+    scale_mode: str = "fit",
+    color_mode: str = "auto",
+    collate: bool = True,
 ) -> PrintJob:
     copies = max(1, min(int(copies), 20))
     orientation = (orientation or "auto").strip().lower()
     if orientation not in {"auto", "portrait", "landscape"}:
         orientation = "auto"
-    clean_pages = _normalize_pages(pages)
+
+    page_mode = (page_mode or "all").strip().lower()
+    if page_mode not in {"all", "odd", "even", "custom"}:
+        page_mode = "all"
+
+    clean_pages = _normalize_pages(pages) if page_mode in {"all", "custom"} else ""
+    if page_mode == "custom" and not clean_pages:
+        raise ValueError("Please enter custom page numbers (e.g. 1-3 or 1,3,5).")
+
+    if pages_per_sheet not in {1, 2, 4, 6, 9}:
+        pages_per_sheet = 1
+
+    paper_size = (paper_size or "a4").strip().lower()
+    if paper_size not in {"a4", "letter", "legal", "a5"}:
+        paper_size = "a4"
+
+    scale_mode = (scale_mode or "fit").strip().lower()
+    if scale_mode not in {"fit", "actual", "80", "60"}:
+        scale_mode = "fit"
+
+    color_mode = (color_mode or "auto").strip().lower()
+    if color_mode not in {"auto", "bw"}:
+        color_mode = "auto"
 
     label = display_name or file_path.name
     target_printer = PRINTER_NAME or get_default_printer()
@@ -569,13 +717,29 @@ def print_file(
                 copies=copies,
                 orientation=orientation,
                 clean_pages=clean_pages,
+                page_mode=page_mode,
+                pages_per_sheet=pages_per_sheet,
+                paper_size=paper_size,
+                scale_mode=scale_mode,
+                color_mode=color_mode,
+                collate=collate,
             )
         else:
             cmd = ["lp", "-n", str(copies)]
             if orientation in {"portrait", "landscape"}:
                 cmd.extend(["-o", orientation])
-            if clean_pages:
+            if page_mode in {"odd", "even"}:
+                cmd.extend(["-o", f"page-set={page_mode}"])
+            elif clean_pages:
                 cmd.extend(["-P", clean_pages])
+            if pages_per_sheet > 1:
+                cmd.extend(["-o", f"number-up={pages_per_sheet}"])
+            if paper_size:
+                cmd.extend(["-o", f"media={paper_size.upper()}"])
+            if scale_mode == "fit":
+                cmd.extend(["-o", "fit-to-page"])
+            if not collate:
+                cmd.extend(["-o", "collate=false"])
             if target_printer:
                 cmd.extend(["-d", target_printer])
             cmd.append(str(pdf_path))

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -418,7 +419,13 @@ def _prepare_printable_pdf(file_path: Path) -> Path:
     raise ValueError(f"Unsupported file type: {ext}")
 
 
-def print_text(text: str, copies: int = 1, source: str = "web") -> PrintJob:
+def print_text(
+    text: str,
+    copies: int = 1,
+    source: str = "web",
+    orientation: str = "auto",
+    pages: str = "",
+) -> PrintJob:
     if not text.strip():
         raise ValueError("Please enter some text to print.")
 
@@ -429,7 +436,18 @@ def print_text(text: str, copies: int = 1, source: str = "web") -> PrintJob:
         copies=copies,
         source=source,
         display_name="Text Note",
+        orientation=orientation,
+        pages=pages,
     )
+
+
+def _normalize_pages(pages: str) -> str:
+    cleaned = pages.replace(" ", "").strip()
+    if not cleaned:
+        return ""
+    if not re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", cleaned):
+        raise ValueError("Invalid page range. Use examples like 1-3 or 1,3,5.")
+    return cleaned
 
 
 def print_file(
@@ -437,8 +455,15 @@ def print_file(
     copies: int = 1,
     source: str = "web",
     display_name: Optional[str] = None,
+    orientation: str = "auto",
+    pages: str = "",
 ) -> PrintJob:
     copies = max(1, min(int(copies), 20))
+    orientation = (orientation or "auto").strip().lower()
+    if orientation not in {"auto", "portrait", "landscape"}:
+        orientation = "auto"
+    clean_pages = _normalize_pages(pages)
+
     label = display_name or file_path.name
     target_printer = PRINTER_NAME or get_default_printer()
 
@@ -467,9 +492,18 @@ def print_file(
                 cmd.extend(["-print-to", target_printer])
             else:
                 cmd.append("-print-to-default")
-            cmd.extend(["-print-settings", f"{copies}x", "-silent", str(pdf_path)])
+            settings = [f"{copies}x"]
+            if orientation in {"portrait", "landscape"}:
+                settings.append(orientation)
+            if clean_pages:
+                settings.append(clean_pages)
+            cmd.extend(["-print-settings", ",".join(settings), "-silent", str(pdf_path)])
         else:
             cmd = ["lp", "-n", str(copies)]
+            if orientation in {"portrait", "landscape"}:
+                cmd.extend(["-o", orientation])
+            if clean_pages:
+                cmd.extend(["-P", clean_pages])
             if target_printer:
                 cmd.extend(["-d", target_printer])
             cmd.append(str(pdf_path))

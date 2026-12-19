@@ -158,6 +158,8 @@ async def api_clear_queue():
 async def api_print_file(
     file: UploadFile = File(...),
     copies: int = Form(1),
+    orientation: str = Form("auto"),
+    pages: str = Form(""),
 ):
     orig_name = file.filename or "upload.pdf"
     ext = Path(orig_name).suffix.lower()
@@ -181,9 +183,17 @@ async def api_print_file(
 
     try:
         job = await asyncio.to_thread(
-            print_file, dest, copies=copies, source="web", display_name=orig_name
+            print_file,
+            dest,
+            copies=copies,
+            source="web",
+            display_name=orig_name,
+            orientation=orientation,
+            pages=pages,
         )
         return {"ok": True, "job": job.__dict__}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -192,9 +202,18 @@ async def api_print_file(
 async def api_print_text(
     text: str = Form(...),
     copies: int = Form(1),
+    orientation: str = Form("auto"),
+    pages: str = Form(""),
 ):
     try:
-        job = await asyncio.to_thread(print_text, text, copies=copies, source="web")
+        job = await asyncio.to_thread(
+            print_text,
+            text,
+            copies=copies,
+            source="web",
+            orientation=orientation,
+            pages=pages,
+        )
         return {"ok": True, "job": job.__dict__}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

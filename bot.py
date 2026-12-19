@@ -53,8 +53,11 @@ async def _reject_unauthorized(update: Update) -> None:
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     user = update.effective_user
     uid = user.id if user else "unknown"
+    logger.info("Telegram /start from user_id=%s", uid)
     if not _is_authorized(update):
         await update.message.reply_text(
             f"Hi! Ask the owner to add your Telegram ID ({uid}) to ALLOWED_TELEGRAM_USER_IDS."
@@ -73,6 +76,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     if not _is_authorized(update):
         await _reject_unauthorized(update)
         return
@@ -105,6 +110,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     if not _is_authorized(update):
         await _reject_unauthorized(update)
         return
@@ -130,6 +137,8 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     if not _is_authorized(update):
         await _reject_unauthorized(update)
         return
@@ -146,13 +155,27 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await status_msg.edit_text(f"Print failed: {exc}")
 
 
+async def handle_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.warning("Telegram bot error: %s", context.error)
+
+
 def create_bot_application() -> Optional[Application]:
     if not TELEGRAM_BOT_TOKEN:
         return None
 
-    app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+    app = (
+        Application.builder()
+        .token(TELEGRAM_BOT_TOKEN)
+        .connect_timeout(20.0)
+        .read_timeout(30.0)
+        .write_timeout(30.0)
+        .get_updates_connect_timeout(20.0)
+        .get_updates_read_timeout(30.0)
+        .build()
+    )
     app.add_handler(CommandHandler(["start", "help"], cmd_start))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+    app.add_error_handler(handle_error)
     return app

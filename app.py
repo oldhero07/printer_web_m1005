@@ -60,7 +60,11 @@ async def lifespan(app: FastAPI):
         await bot_app.initialize()
         await bot_app.start()
         if bot_app.updater:
-            await bot_app.updater.start_polling(drop_pending_updates=True)
+            await bot_app.updater.start_polling(
+                poll_interval=1.0,
+                drop_pending_updates=True,
+            )
+            logger.info("Telegram bot is online and listening for messages!")
     else:
         logger.info("TELEGRAM_BOT_TOKEN not set; running Web UI only.")
 

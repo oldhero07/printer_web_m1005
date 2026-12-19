@@ -37,6 +37,10 @@ from printer import (
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(str(BASE_DIR / "printer_web.log"), encoding="utf-8"),
+    ],
 )
 logger = logging.getLogger("printer_web")
 
@@ -52,19 +56,33 @@ def _get_local_ip() -> str:
         return "127.0.0.1"
 
 
+async def _start_bot_with_retry(bot_app) -> None:
+    """Retry Telegram bot startup until Wi-Fi/internet is ready after boot."""
+    while True:
+        try:
+            logger.info("Starting Telegram bot...")
+            await bot_app.initialize()
+            await bot_app.start()
+            if bot_app.updater:
+                await bot_app.updater.start_polling(
+                    poll_interval=1.0,
+                    drop_pending_updates=True,
+                )
+                logger.info("Telegram bot is online and listening for messages!")
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Telegram bot startup failed (%s); retrying in 10s...", exc)
+            await asyncio.sleep(10)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     bot_app = create_bot_application()
+    bot_task = None
     if bot_app is not None:
-        logger.info("Starting Telegram bot...")
-        await bot_app.initialize()
-        await bot_app.start()
-        if bot_app.updater:
-            await bot_app.updater.start_polling(
-                poll_interval=1.0,
-                drop_pending_updates=True,
-            )
-            logger.info("Telegram bot is online and listening for messages!")
+        bot_task = asyncio.create_task(_start_bot_with_retry(bot_app))
     else:
         logger.info("TELEGRAM_BOT_TOKEN not set; running Web UI only.")
 
@@ -79,12 +97,18 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        if bot_task is not None and not bot_task.done():
+            bot_task.cancel()
         if bot_app is not None:
             logger.info("Stopping Telegram bot...")
-            if bot_app.updater and bot_app.updater.running:
-                await bot_app.updater.stop()
-            await bot_app.stop()
-            await bot_app.shutdown()
+            try:
+                if bot_app.updater and bot_app.updater.running:
+                    await bot_app.updater.stop()
+                if bot_app.running:
+                    await bot_app.stop()
+                await bot_app.shutdown()
+            except Exception as exc:
+                logger.warning("Error during bot shutdown: %s", exc)
 
 
 app = FastAPI(title="Home Printer", lifespan=lifespan)

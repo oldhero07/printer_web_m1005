@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Home Printer</title>
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #4b5563;
+      --border: #d1d5db;
+      --primary: #15803d;
+      --primary-hover: #166534;
+      --blue: #1d4ed8;
+      --blue-bg: #eff6ff;
+      --success-bg: #dcfce7;
+      --success-text: #14532d;
+      --error-bg: #fee2e2;
+      --error-text: #991b1b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .container {
+      max-width: 520px;
+      margin: 0 auto;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .header h1 {
+      margin: 0 0 6px 0;
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #e5e7eb;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #1f2937;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #16a34a;
+      display: inline-block;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+      border: 1px solid #e5e7eb;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .tab-btn {
+      padding: 14px 10px;
+      font-size: 18px;
+      font-weight: 700;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: #f9fafb;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--blue-bg);
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .file-picker {
+      display: block;
+      width: 100%;
+      padding: 28px 16px;
+      border: 3px dashed #2563eb;
+      border-radius: 16px;
+      background: #f8fbff;
+      text-align: center;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+
+    .file-picker.has-file {
+      border-style: solid;
+      border-color: var(--primary);
+      background: #f0fdf4;
+    }
+
+    .file-picker-title {
+      display: block;
+      font-size: 22px;
+      font-weight: 800;
+      color: #1e40af;
+      margin-bottom: 6px;
+    }
+
+    .file-picker.has-file .file-picker-title {
+      color: var(--primary);
+      word-break: break-word;
+    }
+
+    .file-picker-sub {
+      display: block;
+      font-size: 16px;
+      color: var(--muted);
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      padding: 16px;
+      font-size: 19px;
+      font-family: inherit;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      resize: vertical;
+      margin-bottom: 20px;
+    }
+
+    textarea:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+
+    .copies-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f9fafb;
+      border: 2px solid #e5e7eb;
+      border-radius: 16px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+    }
+
+    .copies-label {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .step-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: #ffffff;
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-btn:active {
+      background: #e5e7eb;
+    }
+
+    .copies-val {
+      font-size: 26px;
+      font-weight: 800;
+      min-width: 30px;
+      text-align: center;
+    }
+
+    .print-btn {
+      width: 100%;
+      padding: 20px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: #ffffff;
+      background: var(--primary);
+      border: none;
+      border-radius: 16px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(21, 128, 61, 0.25);
+    }
+
+    .print-btn:hover {
+      background: var(--primary-hover);
+    }
+
+    .print-btn:disabled {
+      background: #9ca3af;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    .banner {
+      display: none;
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 14px;
+      font-size: 19px;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .banner.success {
+      display: block;
+      background: var(--success-bg);
+      color: var(--success-text);
+      border: 2px solid #86efac;
+    }
+
+    .banner.error {
+      display: block;
+      background: var(--error-bg);
+      color: var(--error-text);
+      border: 2px solid #fca5a5;
+    }
+
+    .history {
+      margin-top: 22px;
+      background: var(--card);
+      border-radius: 18px;
+      padding: 16px 20px;
+      border: 1px solid #e5e7eb;
+    }
+
+    .history h2 {
+      margin: 0 0 12px 0;
+      font-size: 18px;
+      color: var(--muted);
+    }
+
+    .job-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-top: 1px solid #f3f4f6;
+      font-size: 16px;
+      gap: 12px;
+    }
+
+    .job-name {
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .job-meta {
+      color: var(--muted);
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Home Printer</h1>
+      <div class="status-pill">
+        <span class="dot"></span>
+        <span id="printerLabel">Connecting...</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button id="tabFile" class="tab-btn active" type="button">File or Photo</button>
+        <button id="tabText" class="tab-btn" type="button">Type Text</button>
+      </div>
+
+      <div id="panelFile">
+        <label id="fileDropLabel" class="file-picker" for="fileInput">
+          <span id="fileTitle" class="file-picker-title">Tap to Choose File or Photo</span>
+          <span id="fileSub" class="file-picker-sub">PDF, Photo (JPG / PNG), or Text file</span>
+        </label>
+        <input id="fileInput" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.txt" />
+      </div>
+
+      <div id="panelText" class="hidden">
+        <textarea id="textInput" placeholder="Type or paste what you want to print..."></textarea>
+      </div>
+
+      <div class="copies-row">
+        <span class="copies-label">Copies</span>
+        <div class="stepper">
+          <button id="minusBtn" class="step-btn" type="button" aria-label="Decrease copies">-</button>
+          <span id="copiesVal" class="copies-val">1</span>
+          <button id="plusBtn" class="step-btn" type="button" aria-label="Increase copies">+</button>
+        </div>
+      </div>
+
+      <button id="printBtn" class="print-btn" type="button">PRINT NOW</button>
+
+      <div id="banner" class="banner" role="alert"></div>
+    </div>
+
+    <div id="historyBox" class="history hidden">
+      <h2>Recent Prints</h2>
+      <div id="historyList"></div>
+    </div>
+  </div>
+
+  <script>
+    let mode = "file";
+    let copies = 1;
+
+    const tabFile = document.getElementById("tabFile");
+    const tabText = document.getElementById("tabText");
+    const panelFile = document.getElementById("panelFile");
+    const panelText = document.getElementById("panelText");
+    const fileInput = document.getElementById("fileInput");
+    const fileDropLabel = document.getElementById("fileDropLabel");
+    const fileTitle = document.getElementById("fileTitle");
+    const fileSub = document.getElementById("fileSub");
+    const textInput = document.getElementById("textInput");
+    const minusBtn = document.getElementById("minusBtn");
+    const plusBtn = document.getElementById("plusBtn");
+    const copiesVal = document.getElementById("copiesVal");
+    const printBtn = document.getElementById("printBtn");
+    const banner = document.getElementById("banner");
+    const printerLabel = document.getElementById("printerLabel");
+    const historyBox = document.getElementById("historyBox");
+    const historyList = document.getElementById("historyList");
+
+    function clearBanner() {
+      banner.className = "banner";
+      banner.textContent = "";
+    }
+
+    function showBanner(type, message) {
+      banner.className = "banner " + type;
+      banner.textContent = message;
+    }
+
+    tabFile.addEventListener("click", () => {
+      mode = "file";
+      tabFile.classList.add("active");
+      tabText.classList.remove("active");
+      panelFile.classList.remove("hidden");
+      panelText.classList.add("hidden");
+      clearBanner();
+    });
+
+    tabText.addEventListener("click", () => {
+      mode = "text";
+      tabText.classList.add("active");
+      tabFile.classList.remove("active");
+      panelText.classList.remove("hidden");
+      panelFile.classList.add("hidden");
+      clearBanner();
+    });
+
+    fileInput.addEventListener("change", () => {
+      clearBanner();
+      const file = fileInput.files[0];
+      if (file) {
+        fileDropLabel.classList.add("has-file");
+        fileTitle.textContent = file.name;
+        fileSub.textContent = "Tap here to choose a different file";
+      } else {
+        fileDropLabel.classList.remove("has-file");
+        fileTitle.textContent = "Tap to Choose File or Photo";
+        fileSub.textContent = "PDF, Photo (JPG / PNG), or Text file";
+      }
+    });
+
+    minusBtn.addEventListener("click", () => {
+      if (copies > 1) {
+        copies -= 1;
+        copiesVal.textContent = copies;
+      }
+    });
+
+    plusBtn.addEventListener("click", () => {
+      if (copies < 20) {
+        copies += 1;
+        copiesVal.textContent = copies;
+      }
+    });
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        printerLabel.textContent = data.dry_run
+          ? data.printer + " (Test Mode)"
+          : data.printer;
+
+        if (data.jobs && data.jobs.length > 0) {
+          historyBox.classList.remove("hidden");
+          historyList.innerHTML = data.jobs.slice(0, 6).map((job) => {
+            const icon = job.status === "printed" ? "OK" : "Failed";
+            return `
+              <div class="job-item">
+                <span class="job-name">${escapeHtml(job.filename)} (${job.copies}x)</span>
+                <span class="job-meta">${icon} - ${escapeHtml(job.created_at)}</span>
+              </div>
+            `;
+          }).join("");
+        }
+      } catch (err) {
+        printerLabel.textContent = "Printer Server Offline";
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    printBtn.addEventListener("click", async () => {
+      clearBanner();
+      const formData = new FormData();
+      formData.append("copies", String(copies));
+
+      let endpoint = "/api/print-file";
+      if (mode === "file") {
+        const file = fileInput.files[0];
+        if (!file) {
+          showBanner("error", "Please choose a file or photo first.");
+          return;
+        }
+        formData.append("file", file);
+      } else {
+        const txt = textInput.value.trim();
+        if (!txt) {
+          showBanner("error", "Please type something to print first.");
+          return;
+        }
+        endpoint = "/api/print-text";
+        formData.append("text", txt);
+      }
+
+      printBtn.disabled = true;
+      printBtn.textContent = "SENDING TO PRINTER...";
+
+      try {
+        const res = await fetch(endpoint, { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Could not print.");
+        }
+        showBanner("success", "Sent to printer! Your pages are printing now.");
+        if (mode === "file") {
+          fileInput.value = "";
+          fileDropLabel.classList.remove("has-file");
+          fileTitle.textContent = "Tap to Choose File or Photo";
+          fileSub.textContent = "PDF, Photo (JPG / PNG), or Text file";
+        } else {
+          textInput.value = "";
+        }
+        await loadStatus();
+      } catch (err) {
+        showBanner("error", err.message || "Something went wrong.");
+      } finally {
+        printBtn.disabled = false;
+        printBtn.textContent = "PRINT NOW";
+      }
+    });
+
+    loadStatus();
+    setInterval(loadStatus, 10000);
+  </script>
+</body>
+</html>

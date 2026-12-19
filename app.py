@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import socket
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from bot import create_bot_application
+from config import (
+    ALLOWED_EXTENSIONS,
+    BASE_DIR,
+    DRY_RUN,
+    HOST,
+    MAX_FILE_SIZE_BYTES,
+    MAX_FILE_SIZE_MB,
+    PORT,
+    PRINTER_NAME,
+    TELEGRAM_BOT_TOKEN,
+    UPLOAD_DIR,
+)
+from printer import (
+    get_default_printer,
+    get_job_history,
+    list_printers,
+    print_file,
+    print_text,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("printer_web")
+
+STATIC_DIR = BASE_DIR / "static"
+
+
+def _get_local_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    bot_app = create_bot_application()
+    if bot_app is not None:
+        logger.info("Starting Telegram bot...")
+        await bot_app.initialize()
+        await bot_app.start()
+        if bot_app.updater:
+            await bot_app.updater.start_polling(drop_pending_updates=True)
+    else:
+        logger.info("TELEGRAM_BOT_TOKEN not set; running Web UI only.")
+
+    local_ip = _get_local_ip()
+    active_printer = PRINTER_NAME or get_default_printer() or "System Default"
+    logger.info("==================================================")
+    logger.info("Home Printer Web UI: http://%s:%s", local_ip, PORT)
+    logger.info("Target Printer:      %s", active_printer)
+    logger.info("Dry Run Mode:        %s", DRY_RUN)
+    logger.info("==================================================")
+
+    try:
+        yield
+    finally:
+        if bot_app is not None:
+            logger.info("Stopping Telegram bot...")
+            if bot_app.updater and bot_app.updater.running:
+                await bot_app.updater.stop()
+            await bot_app.stop()
+            await bot_app.shutdown()
+
+
+app = FastAPI(title="Home Printer", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/")
+async def index():
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/api/status")
+async def status():
+    return {
+        "printer": PRINTER_NAME or get_default_printer() or "Default Printer",
+        "available_printers": list_printers(),
+        "dry_run": DRY_RUN,
+        "telegram_enabled": bool(TELEGRAM_BOT_TOKEN),
+        "jobs": get_job_history(),
+    }
+
+
+@app.post("/api/print-file")
+async def api_print_file(
+    file: UploadFile = File(...),
+    copies: int = Form(1),
+):
+    orig_name = file.filename or "upload.pdf"
+    ext = Path(orig_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type '{ext}'. Please choose a PDF, Photo, or TXT file.",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="The selected file is empty.")
+    if len(data) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File is too large. Maximum allowed size is {MAX_FILE_SIZE_MB} MB.",
+        )
+
+    dest = UPLOAD_DIR / f"web_{uuid.uuid4().hex[:8]}{ext}"
+    dest.write_bytes(data)
+
+    try:
+        job = await asyncio.to_thread(
+            print_file, dest, copies=copies, source="web", display_name=orig_name
+        )
+        return {"ok": True, "job": job.__dict__}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/print-text")
+async def api_print_text(
+    text: str = Form(...),
+    copies: int = Form(1),
+):
+    try:
+        job = await asyncio.to_thread(print_text, text, copies=copies, source="web")
+        return {"ok": True, "job": job.__dict__}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+if __name__ == "__main__":
+    uvicorn.run("app:app", host=HOST, port=PORT, reload=False)
